@@ -5,6 +5,7 @@ the tool's name, its description (the docstring) and its inputs (the parameters)
 so write the description for the model: what the tool returns, and in what format.
 """
 
+import csv
 import json
 import logging
 from typing import Annotated
@@ -52,3 +53,49 @@ def search_handbook(
 
 
 # Module 3a: add the get_my_expense_claims tool below this line.
+
+
+class GetMyExpenseClaimsInput(BaseModel):
+    """The checked input of get_my_expense_claims. No fields: the tool takes no input."""
+    pass
+
+
+@mcp.tool()
+def get_my_expense_claims(ctx: Context) -> str:
+    """Get the expense claims of the employee who is asking.
+
+    Input: none. This tool takes no parameters.
+    Returns: a JSON array of the calling employee's expense claims, sorted newest first
+    by submitted_on date. Each claim has these fields:
+    - claim_id (string, for example "EXP-0033")
+    - employee_id (string, for example "E017")
+    - expense_date (string, YYYY-MM-DD format, the date the expense occurred)
+    - vendor (string, the merchant or service provider)
+    - category (string, expense type such as "meal" or "local_conveyance")
+    - amount (number, the expense amount in rupees)
+    - status (string, for example "pending" or "approved")
+    - decided_by (string, who approved or rejected it, or empty string if pending)
+    - submitted_on (string, YYYY-MM-DD format, when the claim was filed)
+    
+    Returns only claims belonging to the calling employee. An employee cannot see
+    other employees' claims.
+    """
+    asker_id = getattr(ctx.request_context.meta, "asker_id", None)
+    if not asker_id:
+        raise ValueError("Missing asker ID - cannot determine who is requesting claims")
+    
+    logger.info("get_my_expense_claims called by %s", asker_id)
+    
+    claims = []
+    with open("data/expense_claims.csv", "r", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        for row in reader:
+            if row["employee_id"] == asker_id:
+                # Convert amount from string to integer
+                row["amount"] = int(row["amount"])
+                claims.append(row)
+    
+    # Sort by submitted_on descending (newest first)
+    claims_sorted = sorted(claims, key=lambda c: c["submitted_on"], reverse=True)
+    
+    return json.dumps(claims_sorted, ensure_ascii=False)
